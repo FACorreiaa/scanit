@@ -107,6 +107,11 @@ Swift 6 language mode, `MainActor` default isolation (Xcode 26 template default)
   `ScanItCore.LabelReader` and the parser below, rather than live `.text()` items. The bench then measures what ships,
   and the barcode's box in the same still settles labels side by side. Vision's accurate recogniser does not run on the
   simulator, so accuracy can only be measured on a device or with `tools/label-bench` on a Mac.
+- **Which code counts as a scan (2026-12-12):** VisionKit reports a code once, when it enters the picture, so the
+  coordinator keeps the codes in view and `BarcodeGate` (pure, unit-tested) picks one on every change and whenever a
+  sheet closes. A code seen while the screen was busy is offered again, and a handled one is not added twice.
+- **Logs:** category `scanner` of subsystem `com.fernandocorreia.scanit`, at `.notice` and `.error`: camera start
+  failures, code locks (symbology only) and price-read results. There is no server log of a trip.
 - **Fallback** when the scanner is not supported: `AVCaptureMetadataOutput` for barcodes only, plus
   the manual price keypad.
 - **Barcode normaliser** (pure function, unit-tested):

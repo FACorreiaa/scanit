@@ -1,4 +1,5 @@
 import AVFoundation
+import OSLog
 import ScanItCore
 import SwiftUI
 import Vision
@@ -51,8 +52,12 @@ enum BarcodeSource {
 
 struct DataScannerView: UIViewControllerRepresentable {
     let isPaused: Bool
+    /// Not read here: a change makes SwiftUI update this view, which starts a stopped scanner again
+    /// when the app comes back from the background.
+    let scenePhase: ScenePhase
     let camera: ScannerCamera
-    let onDetect: (DetectedCode) -> Void
+    /// Returns whether the scan was taken. A refused code is offered again later.
+    let onDetect: (DetectedCode) -> Bool
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let controller = DataScannerViewController(
@@ -69,8 +74,18 @@ struct DataScannerView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: DataScannerViewController, context: Context) {
         context.coordinator.onDetect = onDetect
-        context.coordinator.isPaused = isPaused
-        if !controller.isScanning { try? controller.startScanning() }
+        if context.coordinator.isPaused != isPaused {
+            context.coordinator.isPaused = isPaused
+            // Not during the view update: a code that is already in view may be scanned at once.
+            Task { context.coordinator.scanVisible(in: controller) }
+        }
+        guard !controller.isScanning else { return }
+        do {
+            try controller.startScanning()
+            Logger.scanner.notice("scanning started")
+        } catch {
+            Logger.scanner.error("scanning did not start: \(String(describing: error), privacy: .public)")
+        }
     }
 
     static func dismantleUIViewController(_ controller: DataScannerViewController, coordinator: Coordinator) {
@@ -82,33 +97,82 @@ struct DataScannerView: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        var onDetect: (DetectedCode) -> Void
+        var onDetect: (DetectedCode) -> Bool
         var isPaused = false
+        private var gate = BarcodeGate()
+        private var visible: [RecognizedItem] = []
 
-        init(onDetect: @escaping (DetectedCode) -> Void) {
+        init(onDetect: @escaping (DetectedCode) -> Bool) {
             self.onDetect = onDetect
         }
 
-        // `didAdd` fires once when a code enters the frame. A code that stays in view after the
-        // confirm sheet closes does not fire again, which prevents accidental double adds.
+        // `didAdd` fires once when a code enters the picture, so the codes in view are kept and
+        // `BarcodeGate` decides, on every change, whether one of them is a scan.
         func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-            emitFirstBarcode(in: addedItems)
+            update(allItems, in: scanner)
         }
 
+        func dataScanner(_ scanner: DataScannerViewController, didUpdate updatedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            update(allItems, in: scanner)
+        }
+
+        func dataScanner(_ scanner: DataScannerViewController, didRemove removedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            update(allItems, in: scanner)
+        }
+
+        /// A tap always scans the code, also one that was just handled.
         func dataScanner(_ scanner: DataScannerViewController, didTapOn item: RecognizedItem) {
-            emitFirstBarcode(in: [item])
+            guard !isPaused, case let .barcode(barcode) = item else { return }
+            detect(barcode)
         }
 
-        private func emitFirstBarcode(in items: [RecognizedItem]) {
-            guard !isPaused else { return }
-            for item in items {
-                if case let .barcode(barcode) = item, let payload = barcode.payloadStringValue {
-                    onDetect(DetectedCode(payload: payload, symbology: Symbology(barcode.observation.symbology)))
-                    return
+        func dataScanner(
+            _ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable
+        ) {
+            Logger.scanner.error("scanner became unavailable: \(String(describing: error), privacy: .public)")
+        }
+
+        func scanVisible(in scanner: DataScannerViewController) {
+            let centre = CGPoint(x: scanner.view.bounds.midX, y: scanner.view.bounds.midY)
+            let barcodes = visible.compactMap { item -> RecognizedItem.Barcode? in
+                if case let .barcode(barcode) = item { barcode } else { nil }
+            }
+            let codes = barcodes.compactMap { barcode in
+                barcode.payloadStringValue.map {
+                    BarcodeGate.Visible(payload: $0, distance: barcode.bounds.distance(to: centre))
                 }
             }
+            guard let payload = gate.next(visible: codes, isPaused: isPaused, now: .now),
+                  let barcode = barcodes.first(where: { $0.payloadStringValue == payload })
+            else { return }
+            detect(barcode)
+        }
+
+        private func update(_ items: [RecognizedItem], in scanner: DataScannerViewController) {
+            visible = items
+            scanVisible(in: scanner)
+        }
+
+        private func detect(_ barcode: RecognizedItem.Barcode) {
+            guard let payload = barcode.payloadStringValue else { return }
+            let symbology = Symbology(barcode.observation.symbology)
+            if onDetect(DetectedCode(payload: payload, symbology: symbology)) { gate.markHandled(payload) }
         }
     }
+}
+
+private extension RecognizedItem.Bounds {
+    func distance(to point: CGPoint) -> Double {
+        let x = (topLeft.x + topRight.x + bottomLeft.x + bottomRight.x) / 4
+        let y = (topLeft.y + topRight.y + bottomLeft.y + bottomRight.y) / 4
+        return hypot(x - point.x, y - point.y)
+    }
+}
+
+extension Logger {
+    /// Camera and price reading. `.notice` and above are kept on the phone, so a failed shop can be
+    /// looked into afterwards. Never log barcode values, prices or product names.
+    static let scanner = Logger(subsystem: "com.fernandocorreia.scanit", category: "scanner")
 }
 
 nonisolated extension Symbology {
@@ -137,7 +201,7 @@ nonisolated extension Symbology {
 
 struct CaptureBarcodeView: UIViewControllerRepresentable {
     let isPaused: Bool
-    let onDetect: (DetectedCode) -> Void
+    let onDetect: (DetectedCode) -> Bool
 
     func makeUIViewController(context: Context) -> CaptureBarcodeController {
         CaptureBarcodeController()
@@ -150,7 +214,7 @@ struct CaptureBarcodeView: UIViewControllerRepresentable {
 }
 
 final class CaptureBarcodeController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
-    var onDetect: ((DetectedCode) -> Void)?
+    var onDetect: ((DetectedCode) -> Bool)?
     var isPaused = false
     private(set) var hasCamera = false
 
@@ -222,7 +286,7 @@ final class CaptureBarcodeController: UIViewController, AVCaptureMetadataOutputO
         }
         lastPayload = payload
         lastDetectionAt = now
-        onDetect?(DetectedCode(payload: payload, symbology: symbology))
+        _ = onDetect?(DetectedCode(payload: payload, symbology: symbology))
     }
 }
 

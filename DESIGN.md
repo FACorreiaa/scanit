@@ -83,7 +83,7 @@ The **Start** button sits at the bottom.
 - A reticle shows the barcode lock. On lock: a light haptic, the reticle snaps, and the code shows under it.
 - **Step 2, price:**
   - **Remembered price:** the item is added on the barcode lock, with no sheet (ADD-001, 2026-11-15). A banner says "Added · €1,99 · Seen here 12 days ago" for 6 seconds, with **Undo** and **Edit**.
-  - **Not remembered:** the shelf label is read without a tap, up to 3 stills, under "Reading the shelf price…", with **Type it** always visible. One clear price is added, with the same banner. Several item prices open the confirm sheet with chips. No price shows "Couldn't read a price" with **Try again** and **Type it**.
+  - **Not remembered:** the shelf label is read without a tap, up to 3 stills, under "Reading the shelf price…", with **Type it** always visible. One clear price is added, with the same banner. Several item prices open the confirm sheet with chips. No price, as on a pack in the hand, opens the confirm sheet with the keypad ready (2026-12-12).
   - **Cheaper elsewhere:** the banner and the confirm sheet show "€1,79 at Aldi · 12 Oct" when another store's newest price for the product (last 90 days) is lower.
 - **Confirm sheet** (small detent):
   - product name and photo from Open Food Facts once they arrive, otherwise "Product 5601234…"
@@ -92,7 +92,8 @@ The **Start** button sits at the bottom.
   - big **Add** button at the bottom
 
   After **Add**, the scanner stays open for the next item, and the HUD total animates up.
-- Nothing readable on the still: the prompt changes to "Couldn't read a price", and the user can try again or type it. A wrong prefill is corrected in the sheet.
+- Nothing readable on the stills: the confirm sheet opens by itself with the keypad ready. Nothing stays up that blocks the next scan. To read a label again, cancel the sheet, then tap the highlighted barcode or look away for 2 s. A wrong prefill is corrected in the sheet.
+- Several barcodes in view: the one nearest the middle is scanned. A product that was just scanned stays quiet until it has been out of view for 2 s or is tapped.
 - Unsupported device (older than A12): barcode-only scanner plus keypad, with the same confirm sheet.
 
 ### 5. Limit states

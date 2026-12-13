@@ -161,18 +161,36 @@ final class TripFlowUITests: XCTestCase {
         snapshot("price-read-sheet")
     }
 
-    func testTypingStaysAvailableWhenNoPriceIsRead() throws {
+    /// A pack in the hand has no shelf price. The keypad opens by itself, and the next product can
+    /// be scanned straight after: no panel is left up that ignores every other barcode.
+    func testNoShelfPriceOpensTheKeypadAndScanningGoesOn() throws {
         app.launchEnvironment["UITEST_SHELF_TEXT"] = "Leite meio gordo"
         launch()
         startTrip(newStore: "Lidl", limit: "20")
         app.buttons["scan"].tap()
+
+        let price = app.textFields["price"]
+        for (product, typed, total) in [(milk, "1,99", "1,99"), (bread, "1,50", "3,49")] {
+            scan(product)
+            XCTAssertTrue(price.waitForExistence(timeout: 10), "the keypad opens without a tap")
+            price.typeText(typed)
+            app.buttons["addItem"].tap()
+            XCTAssertTrue(text(containing: total).waitForExistence(timeout: 5), "HUD total after \(product)")
+        }
+    }
+
+    /// Cancelling one product while its price is read must not leave the next one waiting forever.
+    /// The read takes 15 s, so the second scan lands while the first read is still running.
+    func testCancelledPriceReadDoesNotBlockTheNextProduct() throws {
+        app.launchEnvironment["UITEST_SHELF_TEXT"] = "1,99 €"
+        app.launchEnvironment["UITEST_SHELF_DELAY"] = "15"
+        launch()
+        startTrip(newStore: "Lidl", limit: "20")
+        app.buttons["scan"].tap()
         scan(milk)
-
-        XCTAssertTrue(app.staticTexts["Couldn't read a price"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["readPrice"].exists, "reading can be tried again")
-
-        app.buttons["typePrice"].tap()
-        XCTAssertTrue(app.textFields["price"].waitForExistence(timeout: 5))
+        app.buttons["cancelPriceStep"].tap()
+        scan(bread)
+        XCTAssertTrue(app.staticTexts["addedTitle"].waitForExistence(timeout: 45), "the second product is still read")
     }
 
     func testLargestTextSizeKeepsTotalReadable() throws {

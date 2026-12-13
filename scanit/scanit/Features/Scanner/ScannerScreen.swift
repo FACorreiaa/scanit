@@ -1,3 +1,4 @@
+import OSLog
 import ScanItCore
 import SwiftData
 import SwiftUI
@@ -7,7 +8,8 @@ import SwiftUI
 /// remembered for this store is added on the barcode lock, and otherwise the shelf label is read
 /// without a tap and added when it shows one clear price. Each of those adds shows a banner with
 /// Undo and Edit. The confirm sheet is left for what cannot be decided alone: a label with
-/// several prices, or a price that has to be typed. The scanner stays open throughout.
+/// several prices, or no price at all, as on a pack in the hand. It opens by itself, so a failed
+/// read never leaves the scanner waiting. The scanner stays open throughout.
 struct ScannerScreen: View {
     @Environment(SessionStore.self) private var sessions
     @Environment(ProductEnricher.self) private var enricher
@@ -15,7 +17,7 @@ struct ScannerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.analytics) private var analytics
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     let session: ShoppingSession
 
@@ -24,8 +26,6 @@ struct ScannerScreen: View {
     @State private var pending: DetectedCode?
     /// Locked on a product with no remembered price: waiting for its shelf price.
     @State private var awaitingPrice: DetectedCode?
-    @State private var isReadingPrice = false
-    @State private var priceReadFailed = false
     @State private var labelOffer: LabelPriceOffer?
     @State private var lockedAt: Date?
     @State private var scannerCamera = ScannerCamera()
@@ -102,7 +102,7 @@ struct ScannerScreen: View {
             }
             .environment(\.colorScheme, .dark)
         case (.authorized, .dataScanner):
-            DataScannerView(isPaused: isBusy, camera: scannerCamera, onDetect: handleLock)
+            DataScannerView(isPaused: isBusy, scenePhase: scenePhase, camera: scannerCamera, onDetect: handleLock)
                 .ignoresSafeArea()
         case (.authorized, .capture):
             CaptureBarcodeView(isPaused: isBusy, onDetect: handleLock)
@@ -124,45 +124,56 @@ struct ScannerScreen: View {
         PriceMemory.lookup(code: detected.code.value, store: session.store, context: context)
     }
 
-    private func handleLock(_ detected: DetectedCode) {
+    /// Returns `false` when the screen is busy with another product; the code is offered again.
+    private func handleLock(_ detected: DetectedCode) -> Bool {
+        guard !isBusy else { return false }
+        Logger.scanner.notice("code locked: \(detected.symbology.rawValue, privacy: .public)")
         lockedAt = .now
-        priceReadFailed = false
         if let remembered = rememberedPrice(for: detected), remembered.price.currency == session.currency {
             add(detected, quantity: 1, price: remembered.price, source: .remembered, seenAt: remembered.observedAt)
         } else if source.readsShelfPrices {
             added = nil
             awaitingPrice = detected
-            readPrice()
+            readPrice(for: detected)
         } else {
             pending = detected
         }
+        return true
     }
 
     /// Reads the shelf label, starting on the barcode lock and trying again for a moment while
-    /// the camera settles on it. One clear price is added; several are left to the confirm sheet.
-    private func readPrice() {
-        guard let detected = awaitingPrice, !isReadingPrice else { return }
-        isReadingPrice = true
-        priceReadFailed = false
+    /// the camera settles on it. One clear price is added; several, or none, are left to the
+    /// confirm sheet, where the price can be typed.
+    ///
+    /// Each product gets its own read. One that was cancelled stops at its next check and never
+    /// holds up the read of the product scanned after it.
+    private func readPrice(for detected: DetectedCode) {
         Task {
-            defer { isReadingPrice = false }
             var offer: LabelPriceOffer?
             for attempt in 0..<Self.priceReadAttempts {
                 if attempt > 0 { try? await Task.sleep(for: Self.priceReadRetryDelay) }
                 // The product was cancelled, or its price typed, while the label was being read.
                 guard awaitingPrice?.id == detected.id else { return }
-                offer = try? await labelOffer(for: detected)
+                do {
+                    offer = try await labelOffer(for: detected)
+                } catch {
+                    Logger.scanner.error("price read failed: \(String(describing: error), privacy: .public)")
+                }
                 if let offer, !offer.isEmpty { break }
             }
             guard awaitingPrice?.id == detected.id else { return }
+            awaitingPrice = nil
             guard let offer, !offer.isEmpty else {
-                priceReadFailed = true
+                Logger.scanner.notice("price read: none")
+                labelOffer = nil
+                pending = detected
                 return
             }
-            awaitingPrice = nil
             if let prefill = offer.prefill, offer.candidates.isEmpty {
+                Logger.scanner.notice("price read: one")
                 add(detected, quantity: 1, price: prefill, source: .ocr, offer: offer)
             } else {
+                Logger.scanner.notice("price read: unsure")
                 labelOffer = offer
                 pending = detected
             }
@@ -209,7 +220,12 @@ struct ScannerScreen: View {
 
     private func labelOffer(for detected: DetectedCode) async throws -> LabelPriceOffer {
         if case .simulated = source {
-            let text = ProcessInfo.processInfo.environment["UITEST_SHELF_TEXT"] ?? ""
+            let environment = ProcessInfo.processInfo.environment
+            let text = environment["UITEST_SHELF_TEXT"] ?? ""
+            // A slow read, so a test can act while one is still running.
+            if let seconds = environment["UITEST_SHELF_DELAY"].flatMap(Int.init) {
+                try await Task.sleep(for: .seconds(seconds))
+            }
             return ShelfPriceReader.offer(fromTestText: text, currency: session.currency)
         }
         let photo = try await scannerCamera.photo()
@@ -275,10 +291,10 @@ struct ScannerScreen: View {
         VStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(priceReadFailed ? "Couldn't read a price" : "Reading the shelf price…")
+                    Text("Reading the shelf price…")
                         .font(.headline)
                         .accessibilityIdentifier("priceStepTitle")
-                    Text(priceReadFailed ? "Move closer and try again, or type it." : detected.code.displayValue)
+                    Text(detected.code.displayValue)
                         .font(.footnote)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -290,44 +306,19 @@ struct ScannerScreen: View {
                     .tint(.white)
                     .accessibilityIdentifier("cancelPriceStep")
             }
-            priceStepLayout { priceStepButtons }
+            Button(action: typePrice) {
+                Text("Type it").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .tint(.white)
+            .accessibilityIdentifier("typePrice")
         }
         .padding(16)
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 16))
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .environment(\.colorScheme, .dark)
-    }
-
-    /// Side by side, stacked when large text would squeeze the labels.
-    private var priceStepLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-    }
-
-    @ViewBuilder
-    private var priceStepButtons: some View {
-        Button(action: typePrice) {
-            Text("Type it").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .tint(.white)
-        .accessibilityIdentifier("typePrice")
-
-        Button(action: readPrice) {
-            Group {
-                if isReadingPrice {
-                    ProgressView()
-                } else {
-                    Label("Try again", systemImage: "text.viewfinder")
-                }
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(isReadingPrice)
-        .accessibilityIdentifier("readPrice")
     }
 
     @ViewBuilder
@@ -376,7 +367,7 @@ private struct CameraPrimer: View {
 /// UI-test stand-in for the camera: one button per code in `UITEST_SCAN_CODES`.
 private struct SimulatedScanner: View {
     let codes: [String]
-    let onDetect: (DetectedCode) -> Void
+    let onDetect: (DetectedCode) -> Bool
 
     /// Screenshot mode (`UITEST_AUTOSCAN=<code>`): no test buttons, a dark camera-like backdrop,
     /// and one automatic scan, so App Store captures show the real confirm sheet over the scanner.
@@ -391,13 +382,13 @@ private struct SimulatedScanner: View {
                     guard !didAutoScan else { return }
                     didAutoScan = true
                     try? await Task.sleep(for: .milliseconds(600))
-                    onDetect(DetectedCode(payload: autoScan, symbology: .ean13))
+                    _ = onDetect(DetectedCode(payload: autoScan, symbology: .ean13))
                 }
         } else {
             VStack(spacing: 12) {
                 ForEach(codes, id: \.self) { code in
                     Button("Simulate scan \(code)") {
-                        onDetect(DetectedCode(payload: code, symbology: .ean13))
+                        _ = onDetect(DetectedCode(payload: code, symbology: .ean13))
                     }
                     .buttonStyle(.bordered)
                 }
