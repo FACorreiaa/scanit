@@ -120,6 +120,8 @@ Candidate boxes, the top candidate prefilled, the **Type it** keypad always avai
 
 **Status 2026-11-05: built, not yet proven on real labels.** The scanner asks for the shelf price when none is remembered: **Read price** takes one still from the running `DataScannerViewController` (option B, so the bench measures what ships), `ScanItCore.LabelReader` and `PriceParser` read it on the device, and the sheet opens with the price prefilled or chips. **Type it** is always there. Tap-to-read replaced the live candidate boxes and the 3-second prompt: one deliberate still rather than repeated captures. Vision's accurate text recogniser cannot run on the simulator, so UI tests stub the text with `UITEST_SHELF_TEXT`. **Still needs from the owner:** a real in-store test, and the 20-label set for the 70% target.
 
+**Update 2026-12-12:** a still with no price now opens the keypad instead of a "Try again" panel, after the first in-store test failed (ADD-001). The 20-label set is still needed.
+
 ### IOS-012 · Analytics events · S
 **Needs:** IOS-010.
 The events in `ARCHITECTURE.md` → Analytics. No amounts or product names.
@@ -372,6 +374,16 @@ price is added with no tap, and a wrong read is undone from the banner.
 `capturePhoto()` makes a shutter sound on each automatic still, and how often packaging text is
 taken for a price when the label is out of frame (IOS-007's 20-label set still measures this).
 The store screenshot "SKIP RETYPING" shows the confirm sheet, which a remembered price no longer opens.
+
+**Status 2026-12-12: first real shop failed.** The scanner stuck on the price step and seemed to detect
+nothing, on packs and on shelf labels. Found by reading the code, as no log was available:
+- a failed price read left a panel up that ignored every other barcode
+- a barcode seen while the screen was busy was never offered again
+- cancelling a read and scanning another product left the second one waiting forever
+
+Fixed on `fix/scanner-stuck`: no price opens the keypad, `BarcodeGate` keeps codes in view, and camera and
+price-read errors are logged. **Still to prove on a phone**, and "nothing detected" may have a second cause
+(camera start, small codes) that only the new `scanner` logs can show.
 
 ### ADD-002 · Share a trip summary · S
 An image card from the summary: total against the limit, items, store. System share sheet.
