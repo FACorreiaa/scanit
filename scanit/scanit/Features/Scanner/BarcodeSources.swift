@@ -80,6 +80,8 @@ struct DataScannerView: UIViewControllerRepresentable {
             Task { context.coordinator.scanVisible(in: controller) }
         }
         guard !controller.isScanning else { return }
+        // Codes from before a stop may be long gone; those still in view are reported again.
+        context.coordinator.forgetVisible()
         do {
             try controller.startScanning()
             Logger.scanner.notice("scanning started")
@@ -146,6 +148,10 @@ struct DataScannerView: UIViewControllerRepresentable {
                   let barcode = barcodes.first(where: { $0.payloadStringValue == payload })
             else { return }
             detect(barcode)
+        }
+
+        func forgetVisible() {
+            visible = []
         }
 
         private func update(_ items: [RecognizedItem], in scanner: DataScannerViewController) {
