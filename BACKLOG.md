@@ -707,7 +707,7 @@ Measured against the UI rules in this repo's agent files (`a5b2647` on `main`). 
 
 ### UIX-001 · Give the accent a lighter dark-mode value for text · M
 
-**iPhone.** Green text on dark surfaces is hard to read: Finish and the other tinted buttons, Add a meal, saving amounts in History and the Live Activity total use #23843B, which is 3.59:1 on dark rows and 4.44:1 on black. The asset has one value for both modes. Of the 6 lines counted, 2 are text (HistoryView 156, PlanView 340) and 4 are icons, which pass at 3:1; tinted button labels are not in the count. Light mode was not measured (the accent is 4.24:1 on the grouped background). DESIGN.md line 251 and SAVE-002 leave this open; the rule now decides it. Rule: Contrast. Severity: blocks use or access.
+**iPhone.** Green text on dark surfaces is hard to read: Finish and the other tinted buttons, Add a meal, saving amounts in History and the Live Activity total use #23843B, which is 3.59:1 on dark rows and 4.44:1 on black. The asset has one value for both modes. Of the 6 lines counted, 2 are text (HistoryView 156, PlanView 340) and 4 are icons, which pass at 3:1; tinted button labels are not in the count. Light mode was not measured (the accent is 4.24:1 on the grouped background). `DESIGN.md` left this open until 2027-01-02; the rule now decides it. Rule: Contrast. Severity: blocks use or access.
 
 **Evidence:** `scanit/scanit/Assets.xcassets/AccentColor.colorset/Contents.json:6`, `scanit/scanit/Features/Trip/ActiveTripView.swift:146`, `scanit/scanit/Features/Plan/PlanView.swift:340`, `scanit/scanit/Features/History/HistoryView.swift:156`, `scanit/scanitWidgets/TripLiveActivity.swift:102`. 6 matches: `git grep -nP 'foregroundStyle\((Color\.accentColor|\.tint)\)|AnyShapeStyle\(\.tint\)' -- scanit/scanit/Features`. See also SAVE-002.
 
@@ -779,11 +779,11 @@ Measured against the UI rules in this repo's agent files (`a5b2647` on `main`). 
 
 ### UIX-010 · Replace Continue on the camera primer with a concrete, neutral verb · S
 
-**iPhone.** The button before the camera prompt says Continue, which the rule bans. DESIGN.md line 45 chose it after App Review rejected 'Allow camera', so the new label must not ask for permission either. Owner call. Rule: Tight, specific copy. Severity: visible.
+**iPhone.** The button before the camera prompt says Continue, which the rule bans. It was chosen after App Review rejected 'Allow camera', so the new label must not ask for permission either. `DESIGN.md` has a draft label; the owner confirms the wording. Rule: Tight, specific copy. Severity: visible.
 
 **Evidence:** `scanit/scanit/Features/Scanner/ScannerScreen.swift:358`. 1 matches: `git grep -nP 'Button\("(Continue|Submit)"' -- scanit/scanit`.
 
-**Done when:** The primer button names what happens next (for example 'Open the scanner'), does not contain Allow, and DESIGN.md line 45 is updated.
+**Done when:** The primer button names what happens next (for example 'Open the scanner'), does not contain Allow, and matches `DESIGN.md`.
 
 ### UIX-011 · Show the last trip as plain text without the pill · S
 
