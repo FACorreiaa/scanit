@@ -659,6 +659,169 @@ Validate the references in `DESIGN.md` against recorded screens of budgeting and
 
 ---
 
+## UI/UX audit (2027-01-02)
+
+Measured against the UI rules in this repo's agent files (`a5b2647` on `main`). Code was read and public pages and stored screenshots were looked at; nothing was run on a phone. Order: what blocks use or access first, then what people see, then tokens. Where a rule and `DESIGN.md` disagreed, the rule won and `DESIGN.md` was changed, so until an item here is done the code is behind the document.
+
+| Rule | Web | iPhone |
+| --- | --- | --- |
+| Tokens only | partly | partly |
+| No starter-kit look | pass | pass |
+| Stop boxing everything | pass | pass |
+| Cut badge and icon noise | **no** | partly |
+| Typography discipline | pass | pass |
+| Tight, specific copy | pass | partly |
+| No gratuitous gamification | pass | pass |
+| Contrast | pass | **no** |
+| Customize primitives | pass | – |
+| Layout and responsive range | partly | – |
+| Full state coverage | pass | – |
+| Semantics and accessibility | partly | – |
+| Task-first navigation | pass | – |
+| Native navigation | – | pass |
+| Platform fidelity | – | pass |
+| Safe areas and gestures | – | pass |
+| Ergonomics and targets | – | partly |
+| Dynamic Type | – | partly |
+| Glass restraint | – | pass |
+| True dark mode | – | partly |
+| Offline states | – | partly |
+| Single framework era | – | pass |
+
+**Not verified visually:**
+
+- Web: Every page: scanit-web has no public address in the repo (searched config.ts, wrangler.jsonc, docs/release.md, docs/app-store-listing.md, fastlane metadata; the store URLs point to the owner's other site, and BACKLOG WEB-001 says built, not deployed), and building is not allowed, so nothing was loaded at 320 px or 640 px
+- Web: Header wrapping at 320 px (calculated only)
+- Web: Contrast on rendered pixels, both themes
+- Web: Focus ring visibility on the store badges and the pill
+- Web: Card wall and 3D mascot at any width, and with reduced motion
+- iPhone: No screenshot goldens in the repo; only three store screenshots were opened (brand/store/raw: trip, insights, ready), all dark mode at default text size
+- iPhone: Every screen at accessibility text sizes, including the paywall clipping and the chip rows
+- iPhone: Light mode on every screen
+- iPhone: Keyboard over the price, limit and till fields in the medium-detent sheets
+- iPhone: Hit sizes of chips, week arrows and paywall links (read from code only)
+- iPhone: Paywall and Restore with the network off
+- iPhone: Scanner HUD, banner and price step over a real camera image
+- iPhone: Live Activity and Dynamic Island
+- iPhone: Plan, Meals and Shopping list screens (code only)
+
+### UIX-001 · Give the accent a lighter dark-mode value for text · M
+
+**iPhone.** Green text on dark surfaces is hard to read: Finish and the other tinted buttons, Add a meal, saving amounts in History and the Live Activity total use #23843B, which is 3.59:1 on dark rows and 4.44:1 on black. The asset has one value for both modes. Of the 6 lines counted, 2 are text (HistoryView 156, PlanView 340) and 4 are icons, which pass at 3:1; tinted button labels are not in the count. Light mode was not measured (the accent is 4.24:1 on the grouped background). `DESIGN.md` left this open until 2027-01-02; the rule now decides it. Rule: Contrast. Severity: blocks use or access.
+
+**Evidence:** `scanit/scanit/Assets.xcassets/AccentColor.colorset/Contents.json:6`, `scanit/scanit/Features/Trip/ActiveTripView.swift:146`, `scanit/scanit/Features/Plan/PlanView.swift:340`, `scanit/scanit/Features/History/HistoryView.swift:156`, `scanit/scanitWidgets/TripLiveActivity.swift:102`. 6 matches: `git grep -nP 'foregroundStyle\((Color\.accentColor|\.tint)\)|AnyShapeStyle\(\.tint\)' -- scanit/scanit/Features`. See also SAVE-002.
+
+**Done when:** In dark mode every green text and the Live Activity total measure at least 4.5:1 on their surface, white text on prominent buttons still measures at least 4.5:1, and the asset has a dark appearance.
+
+### UIX-002 · Remove the dot pill above the hero heading · S
+
+**Web.** The landing page opens with a small bordered pill with a green dot above the headline. It is the decorative pill and static dot the rule bans, and it repeats a fact from the list lower on the page. Rule: Cut badge and icon noise. Severity: visible.
+
+**Evidence:** `scanit-web/src/routes/+page.svelte:27`, `scanit-web/src/routes/+page.svelte:28`, `scanit-web/src/routes/+page.svelte:162`.
+
+**Done when:** The hero has no pill and no dot above the h1; the fact sits in plain text or only in the list.
+
+### UIX-003 · Drop the centred glow behind the hero · S
+
+**Web.** A blurred green ellipse sits centred behind the hero, and on phones the whole hero is centred on it. That is the centred glowing hero the rule names. Rule: Layout and responsive range. Severity: visible.
+
+**Evidence:** `scanit-web/src/routes/+page.svelte:19`, `scanit-web/src/routes/+page.svelte:137`, `scanit-web/src/routes/+page.svelte:26`.
+
+**Done when:** No blurred glow element is left in the hero, in light or dark.
+
+### UIX-004 · Make the header fit at 320 px · S
+
+**Web.** At 320 px the logo lockup takes about 204 px of the 288 px row, which leaves about 50 px for the Discord link beside the X link. The link text has to wrap to three lines inside a 64 px header, or push past the edge. This is calculated from the code, not seen. Rule: Layout and responsive range. Severity: visible.
+
+**Evidence:** `scanit-web/src/routes/+layout.svelte:21`, `scanit-web/src/routes/+layout.svelte:25`, `scanit-web/src/lib/Lockup.svelte:16`.
+
+**Done when:** At 320 px and at 640 px the header is one line, document.documentElement.scrollWidth equals the viewport width, and no header text wraps or clips.
+
+### UIX-005 · Give the header and footer links a 24 px target · S
+
+**Web.** The X link in the header is one letter of 14 px text, about 9 by 20 px. The three footer links are 20 px tall. All are below the 24 by 24 px minimum. Rule: Semantics and accessibility. Severity: visible.
+
+**Evidence:** `scanit-web/src/routes/+layout.svelte:32`, `scanit-web/src/routes/+layout.svelte:23`, `scanit-web/src/routes/+layout.svelte:44`.
+
+**Done when:** Every link in the header and footer measures at least 24 by 24 CSS px.
+
+### UIX-006 · Say the phone is offline on the paywall, and offer a retry · S
+
+**iPhone.** The paywall is switched off on main (PaywallPolicy.launch.isEnabled is false, REL-003), so nobody sees this yet; fix it before the flag goes on. Without a connection the unlock button has no price, and tapping it shows a general 'didn't go through' line. Restore ignores the sync error and then says no earlier purchase was found, which is untrue for someone who paid. No view reads the connectivity monitor: all 3 matches are inside the monitor. Rule: Offline states. Severity: visible.
+
+**Evidence:** `scanit/scanit/Features/Paywall/PaywallSheet.swift:107`, `scanit/scanit/Features/Paywall/PaywallSheet.swift:69`, `scanit/scanit/Services/PurchaseStore.swift:84`, `scanit/scanit/Services/PurchaseStore.swift:59`, `scanit/scanit/Services/ConnectivityMonitor.swift:8`. 3 matches: `git grep -nP 'isOnline' -- scanit/scanit`.
+
+**Done when:** With the network off, the paywall says it is offline, keeps Not now, shows a retry, and Restore never claims that no purchase exists when the sync failed; a test covers both paths with a stub.
+
+### UIX-007 · Raise small controls to a 44 pt hit region · S
+
+**iPhone.** Several controls are smaller than 44 pt: the store and limit chips in the start sheet (small control size), the previous and next week arrows on Plan (bare icons), Not now and Restore purchases on the paywall (subheadline text), and the 'Set to' chain suggestion in Stores. The paywall is switched off on main. Rule: Ergonomics and targets. Severity: visible.
+
+**Evidence:** `scanit/scanit/Features/Trip/StartTripSheet.swift:265`, `scanit/scanit/Features/Plan/PlanView.swift:147`, `scanit/scanit/Features/Paywall/PaywallSheet.swift:63`, `scanit/scanit/Features/Paywall/PaywallSheet.swift:74`, `scanit/scanit/Features/About/StoresView.swift:58`.
+
+**Done when:** Each of these controls has a hit region of at least 44 by 44 pt (checked in the accessibility inspector or a UI test on the frame).
+
+### UIX-008 · Move Done on the trip summary to the bottom · S
+
+**iPhone.** The finished-trip sheet is full height with Done in the top right and Undo finish in the top left, out of reach of one thumb. The other sheets (New trip, Add to cart) pin their main button at the bottom. Rule: Ergonomics and targets. Severity: visible.
+
+**Evidence:** `scanit/scanit/Features/Trip/TripSummarySheet.swift:94`, `scanit/scanit/Features/Trip/TripSummarySheet.swift:85`, `scanit/scanit/Features/Trip/TripSummarySheet.swift:86`.
+
+**Done when:** The summary's main action is a full-width button in a bottom safe-area inset, and Undo finish is not in a top corner.
+
+### UIX-009 · Let the paywall and the limit chips grow with large text · M
+
+**iPhone.** The paywall body (flag off on main) is a fixed stack with no scroll view, so at large text sizes the headline, three lines and buttons cannot all fit and the bottom is cut off. The limit suggestion chips in the start sheet sit in a plain row that cannot wrap or scroll. Rule: Dynamic Type. Severity: visible.
+
+**Evidence:** `scanit/scanit/Features/Paywall/PaywallSheet.swift:22`, `scanit/scanit/Features/Paywall/PaywallSheet.swift:62`, `scanit/scanit/Features/Trip/StartTripSheet.swift:145`.
+
+**Done when:** At 200% text size (accessibility sizes) the paywall scrolls with every button reachable, and the limit chips wrap or scroll without truncation; a UI test like testLargestTextSizeKeepsTotalReadable covers both.
+
+### UIX-010 · Replace Continue on the camera primer with a concrete, neutral verb · S
+
+**iPhone.** The button before the camera prompt says Continue, which the rule bans. It was chosen after App Review rejected 'Allow camera', so the new label must not ask for permission either. `DESIGN.md` has a draft label; the owner confirms the wording. Rule: Tight, specific copy. Severity: visible.
+
+**Evidence:** `scanit/scanit/Features/Scanner/ScannerScreen.swift:358`. 1 matches: `git grep -nP 'Button\("(Continue|Submit)"' -- scanit/scanit`.
+
+**Done when:** The primer button names what happens next (for example 'Open the scanner'), does not contain Allow, and matches `DESIGN.md`.
+
+### UIX-011 · Show the last trip as plain text without the pill · S
+
+**iPhone.** The empty Trip screen shows 'Last trip: Lidl · €19,55 · Tue, 3 Nov' inside a grey capsule: a string of middle-dot separators in a decorative pill. Visible in brand/store/raw/store-4-ready.png. Rule: Cut badge and icon noise. Severity: visible.
+
+**Evidence:** `scanit/scanit/Features/Trip/TripView.swift:139`, `scanit/scanit/Features/Trip/TripView.swift:145`. 1 matches: `git grep -nP '·.*·' -- 'scanit/scanit/**/*.swift' scanit/scanitWidgets`.
+
+**Done when:** The last trip reads as a sentence or two lines with at most one separator, with no capsule behind it.
+
+### UIX-012 · Move the raw colours and shadows in components into tokens · S
+
+**Web.** Components carry colour values outside app.css. 11 lines match; 4 are raw colours in rules (CardWall lines 373, 377, 456, 461), 5 are colour variables declared inside CardWall instead of the token file, and 2 are theme-color meta tags that repeat the surface tokens. Two shadows in the home page also hardcode the accent as rgb numbers. Rule: Tokens only. Severity: tokens and consistency.
+
+**Evidence:** `scanit-web/src/lib/CardWall.svelte:373`, `scanit-web/src/lib/CardWall.svelte:456`, `scanit-web/src/lib/CardWall.svelte:153`, `scanit-web/src/routes/+page.svelte:63`, `scanit-web/src/app.css:11`. 11 matches: `git grep -nP '#[0-9a-fA-F]{6}\b' -- 'scanit-web/src/lib/*.svelte' 'scanit-web/src/routes'`.
+
+**Done when:** The command returns only the two theme-color meta lines, the over, promo and warning colours are tokens in app.css, and the screenshot shadow uses the accent token.
+
+### UIX-013 · Use the accent asset instead of retyped RGB, and name the radii · S
+
+**iPhone.** The accent green is typed as RGB numbers in the share card and the Live Activity, so a change to the asset (see the contrast item) will miss them. Corner radii 8, 10 and 16 are repeated as literals in six places. Rule: Tokens only. Severity: tokens and consistency.
+
+**Evidence:** `scanit/scanit/Features/Share/TripShareCard.swift:13`, `scanit/scanitWidgets/TripLiveActivity.swift:102`, `scanit/scanit/Features/Insights/InsightsView.swift:341`, `scanit/scanit/Features/Scanner/ScannerScreen.swift:267`. 2 matches: `git grep -nP 'Color\(red: 0x23' -- scanit/scanit scanit/scanitWidgets`.
+
+**Done when:** The command returns nothing (the widget target has the colour in its own asset catalog), and the three radii are named constants.
+
+### UIX-014 · Make CI enforce the UI rules · M
+
+**Web.** The build and CI do not catch most of these rules yet, so they come back. Rule: self-check. Severity: tokens and consistency.
+
+**Done when:** the default Tailwind palette is switched off (`--color-*: initial;` in the `@theme` block), and CI runs axe on the main pages in every theme the app has, with no contrast or target-size failure.
+
+### UIX-015 · Make CI enforce the UI rules · M
+
+**iPhone.** No test catches small targets, low contrast or clipped text yet. Rule: self-check. Severity: tokens and consistency.
+
+**Done when:** a UI test calls `performAccessibilityAudit(for: [.hitRegion, .contrast, .dynamicType])` on the root screen of every tab and passes in CI. Each exception names the element and the reason.
+
+
 ## Deferred
 
 - **Crowd prices beyond Open Prices (our own pool).** Privacy, moderation, and needs scale first. Open Prices is read in OPX-002 and contributed to, opt-in, in OPX-003 (owner decision 2026-11-16).
